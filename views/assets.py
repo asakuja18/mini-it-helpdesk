@@ -196,11 +196,11 @@ def detail(assets, asset_id):
 
         if holder:
             with st.container(border=True):
-                ui.section_label(f"{holder.split()[0]}'s open tickets")
+                ui.section_label(f"{holder.split()[0]}'s open incidents")
                 tickets = db.get_tickets()
-                theirs = tickets[(tickets["requester"] == holder) & (tickets["status"] != "Resolved")]
+                theirs = tickets[(tickets["requester"] == holder) & tickets["status"].isin(rules.OPEN_STATUSES)]
                 if theirs.empty:
-                    st.caption("No open tickets.")
+                    st.caption("No open incidents.")
                 for t in theirs.itertuples():
                     st.button(f"{db.ticket_number(t.id)} · {t.title}", key=f"at_{t.id}", type="tertiary",
                               on_click=ui.open_ticket, args=(t.id,))

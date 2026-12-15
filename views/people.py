@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 
 import database as db
+import itsm
 import helpdesk_rules as rules
 import ui
 from views.onboarding import leaver_dialog, new_starter_dialog
@@ -23,7 +24,7 @@ def directory():
     assets = db.get_assets()
     tickets = db.get_tickets()
     devices = assets[assets["status"] == "In use"].groupby("assigned_to").size()
-    open_tickets = tickets[tickets["status"] != "Resolved"].groupby("requester").size()
+    open_tickets = tickets[tickets["status"].isin(rules.OPEN_STATUSES)].groupby("requester").size()
 
     f1, f2, f3 = st.columns([3, 2, 1], vertical_alignment="bottom")
     search = f1.text_input("Search", placeholder="🔍 Name, job title or email…", label_visibility="collapsed")
@@ -46,7 +47,7 @@ def directory():
             "Job title": shown["job_title"],
             "Email": shown["email"],
             "Devices": shown["name"].map(devices).fillna(0).astype(int),
-            "Open tickets": shown["name"].map(open_tickets).fillna(0).astype(int),
+            "Open incidents": shown["name"].map(open_tickets).fillna(0).astype(int),
             "Status": shown["active"].map({1: "🟢 Active", 0: "⚪ Left"}),
         }),
         shown["name"], ui.open_person, key="tbl_people", height=min(38 + 35 * len(shown), 660),
@@ -63,24 +64,32 @@ def profile(name):
     st.title(f"👤 {person['name']}")
     status = ui.badge("Active", "green") if person["active"] else ui.badge("Left the company", "gray")
     st.markdown(f"{status} {ui.badge(person['department'], 'gray')} "
-                f":gray[{person['job_title']} · {person['email']}]")
+                f":gray[{person['job_title']} · {person['email']} · manager: {person['manager'] or '—'} · "
+                f"{person['location']}]")
 
     b = st.columns([1, 1, 3])
     if person["active"]:
-        if b[0].button("🎫 Log a ticket", type="primary", width="stretch"):
+        if b[0].button("🎫 Log an incident", type="primary", width="stretch"):
             new_ticket_dialog(requester=name)
         if b[1].button("👋 Start offboarding", width="stretch"):
             leaver_dialog(person=name)
 
-    tickets = rules.add_sla_columns(db.get_tickets(), rules.now())
+    tickets = db.tickets_with_sla()
     theirs = tickets[tickets["requester"] == name].sort_values("created_at", ascending=False)
     devices = db.get_assets_held_by(name)
     checklists = db.get_checklists()
     lists = checklists[checklists["person_name"] == name]
 
-    tab_dev, tab_tix, tab_lists, tab_hist = st.tabs([
-        f"💻 Devices ({len(devices)})", f"🎫 Tickets ({len(theirs)})",
+    ritms = itsm.get_ritms()
+    ritms = ritms[ritms["requested_for"] == name].sort_values("created_at", ascending=False)
+    tab_dev, tab_tix, tab_req, tab_lists, tab_hist = st.tabs([
+        f"💻 Devices ({len(devices)})", f"🎫 Incidents ({len(theirs)})", f"📦 Requests ({len(ritms)})",
         f"🧑‍💼 On/offboarding ({len(lists)})", "🕑 History"])
+    with tab_req:
+        ui.clickable_table(pd.DataFrame({
+            "Number": ritms["id"].map(lambda i: rules.number("ritm", i)), "Item": ritms["item_name"],
+            "Stage": ritms["state"], "Opened": ritms["created_at"].map(ui.time_ago)}),
+            ritms["id"], ui.open_ritm, key="tbl_person_ritms")
 
     with tab_dev:
         ui.clickable_table(
@@ -98,8 +107,8 @@ def profile(name):
             pd.DataFrame({
                 "Number": theirs["id"].map(db.ticket_number),
                 "Priority": theirs["priority"].map(lambda p: f"{rules.PRIORITY_ICONS[p]} {p}"),
-                "Title": theirs["title"],
-                "Status": theirs["status"],
+                "Short description": theirs["title"],
+                "State": theirs["status"],
                 "SLA": theirs["sla"].map(lambda s: f"{rules.SLA_ICONS[s]} {s}"),
                 "Opened": theirs["created_at"].map(ui.time_ago),
             }),
