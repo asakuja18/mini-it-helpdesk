@@ -7,7 +7,6 @@ tables and charts, page navigation, pop-up messages and the history timeline.
 Keeping these in one place means every page looks and behaves the same way.
 """
 
-from datetime import datetime
 from functools import partial
 
 import altair as alt
@@ -34,6 +33,17 @@ h3 {font-size: 1.15rem !important;}
 .small-muted {color: #64748B; font-size: .85rem;}
 [data-testid="stBaseButton-tertiary"] {justify-content: flex-start; text-align: left; padding-left: 0;}
 [data-testid="stBaseButton-tertiary"] p {text-align: left;}
+.timeline-note.comment {border-left-color: #2563EB; background: #EFF6FF;}
+.timeline-note.comms {border-left-color: #DC2626; background: #FEF2F2;}
+.hero {background: linear-gradient(120deg, #1E3A8A 0%, #2563EB 60%, #3B82F6 100%); color: white;
+       padding: 1.6rem 1.8rem; border-radius: 14px; margin-bottom: 1rem;}
+.hero h2 {color: white; margin: 0 0 .3rem 0; font-size: 1.7rem;}
+.hero p {color: #DBEAFE; margin: 0;}
+.mi-banner {background: #FEF2F2; border: 1px solid #FCA5A5; border-radius: 10px; padding: .7rem 1rem;
+            color: #991B1B; margin-bottom: .8rem;}
+.stage {display: inline-block; padding: .25rem .7rem; margin: 0 .2rem .3rem 0; border-radius: 999px;
+        font-size: .8rem; background: #F1F5F9; color: #64748B;}
+.stage.done {background: #DCFCE7; color: #166534;} .stage.now {background: #2563EB; color: white; font-weight: 600;}
 </style>
 """
 
@@ -66,6 +76,21 @@ def sla_badge(sla):
     return badge(f"SLA {sla}", rules.SLA_COLOURS[sla])
 
 
+def state_badge(state):
+    return badge(state, rules.STATE_COLOURS.get(state, "gray"))
+
+
+def stage_bar(stages, current):
+    """A row of pills showing where a record is in its life cycle (like ServiceNow's process flow)."""
+    html, reached = "", True
+    for stage in stages:
+        cls = "now" if stage == current else "done" if reached else ""
+        if stage == current:
+            reached = False
+        html += f'<span class="stage {cls}">{"✓ " if cls == "done" else ""}{stage}</span>'
+    st.markdown(html, unsafe_allow_html=True)
+
+
 def asset_status_badge(status):
     return badge(status, rules.ASSET_STATUS_COLOURS[status])
 
@@ -81,6 +106,7 @@ TICKET_FILTER_DEFAULTS = {
     "f_status": rules.TICKET_STATUSES,
     "f_tech": rules.TECHNICIANS,
     "f_category": rules.TICKET_CATEGORIES,
+    "f_group": rules.GROUP_NAMES,
     "f_sla": ["Breached", "At risk", "On track", "Met"],
     "f_search": "",
 }
@@ -110,6 +136,56 @@ def open_ticket(ticket_id):
     navigate("tickets", open_ticket=int(ticket_id))
 
 
+def open_problem(problem_id):
+    navigate("problems", open_problem=int(problem_id))
+
+
+def open_change(change_id):
+    navigate("changes", open_change=int(change_id))
+
+
+def open_ritm(ritm_id):
+    navigate("requests", open_ritm=int(ritm_id))
+
+
+def open_kb(kb_id):
+    navigate("knowledge", open_kb=int(kb_id))
+
+
+def open_ci(ci_id):
+    navigate("cmdb", open_ci=int(ci_id))
+
+
+def open_major(ticket_id):
+    navigate("major", open_major=int(ticket_id))
+
+
+def open_record(kind, record_id):
+    """Open any record by its kind, e.g. open_record('change', 3)."""
+    actions = {"incident": open_ticket, "ticket": open_ticket, "problem": open_problem, "change": open_change,
+               "ritm": open_ritm, "kb": open_kb, "ci": open_ci}
+    if kind == "asset":
+        open_asset(record_id)
+    elif kind in ("person", "staff"):
+        open_person(record_id)
+    elif kind == "checklist":
+        open_checklist(record_id)
+    elif kind in actions:
+        actions[kind](record_id)
+
+
+def record_label(kind, record_id):
+    if kind in ("ticket", "incident"):
+        return rules.number("incident", record_id)
+    if kind in ("problem", "change", "ritm", "kb"):
+        return rules.number(kind, record_id)
+    return str(record_id)
+
+
+DETAIL_KEYS = ["open_ticket", "open_asset", "open_person", "open_checklist", "open_problem", "open_change",
+               "open_ritm", "open_kb", "open_ci", "open_major"]
+
+
 def open_asset(asset_id):
     navigate("assets", open_asset=int(asset_id))
 
@@ -135,7 +211,7 @@ def person_link(name, key):
     """A person's name that opens their profile when clicked."""
     if not name or name == "Unassigned":
         st.markdown(name or "—")
-    elif name in rules.AGENTS:
+    elif name in rules.AGENTS and name not in ("Zara Ahmed", "Kenji Sato"):
         st.markdown(f"🛠️ {name} :gray[(IT)]")
     else:
         st.button(f"👤 {name}", key=key, type="tertiary", on_click=open_person, args=(name,))
@@ -250,6 +326,8 @@ def kpi_card(column, label, value, caption, key, on_click, kwargs=None):
 ACTIVITY_ICONS = {
     "created": "🆕", "status": "🔄", "assigned": "👤", "note": "💬", "resolution": "✅",
     "priority": "⚡", "impact": "📊", "urgency": "⏱️", "task": "☑️", "completed": "🎉",
+    "comment": "🗨️", "comms": "📣", "approval": "🗳️", "major_state": "🚨", "category": "🏷️", "hold_reason": "⏸️",
+    "ci_id": "🧩", "problem_id": "🔗", "change_id": "🔗", "parent_id": "🔗",
 }
 
 
@@ -266,8 +344,10 @@ def time_ago(when, now=None):
     return "yesterday" if days == 1 else f"{days} days ago"
 
 
-def timeline(activity, show_entity=False):
-    """Draw a history list: icon, who, when, and what happened."""
+def timeline(activity, show_entity=False, customer_view=False):
+    """Draw a history list. customer_view hides internal work notes (like the portal does)."""
+    if customer_view:
+        activity = activity[activity["kind"].isin(["created", "status", "comment", "resolution", "comms"])]
     if activity.empty:
         st.caption("No history yet.")
         return
@@ -275,9 +355,10 @@ def timeline(activity, show_entity=False):
         icon = ACTIVITY_ICONS.get(row.kind, "•")
         when = f"{time_ago(row.at)} · {row.at:%d %b, %I:%M %p}"
         st.markdown(f"{icon} **{row.actor}** :gray[· {when}]")
-        if row.kind in ("note", "resolution"):
-            extra = " resolution" if row.kind == "resolution" else ""
-            label = "Resolution: " if row.kind == "resolution" else ""
+        if row.kind in ("note", "resolution", "comment", "comms"):
+            extra = "" if row.kind == "note" else f" {row.kind}"
+            label = {"resolution": "Resolution: ", "comment": "Comment to caller: ",
+                     "comms": "Stakeholder update: "}.get(row.kind, "")
             text = (row.message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
             st.markdown(f'<div class="timeline-note{extra}">{label}{text}</div>', unsafe_allow_html=True)
         else:
@@ -288,16 +369,31 @@ def recent_activity_feed(activity, asset_tags, checklist_refs):
     """Activity across the whole system, each line clickable to open the record."""
     for row in activity.itertuples():
         icon = ACTIVITY_ICONS.get(row.kind, "•")
-        if row.entity == "ticket":
-            ref, action = f"INC{int(row.entity_id):04d}", partial(open_ticket, row.entity_id)
-        elif row.entity == "asset":
-            ref, action = asset_tags.get(int(row.entity_id), "Asset"), partial(open_asset, row.entity_id)
+        if row.entity == "asset":
+            ref = asset_tags.get(int(row.entity_id), "Asset")
         elif row.entity == "checklist":
             ref = checklist_refs.get(int(row.entity_id), "Checklist")
-            action = partial(open_checklist, row.entity_id)
+        elif row.entity in ("ticket", "problem", "change", "ritm", "kb"):
+            ref = record_label(row.entity, row.entity_id)
         else:
-            ref, action = row.entity_id, partial(open_person, row.entity_id)
-        c1, c2, c3 = st.columns([1.3, 6, 1.2], vertical_alignment="center")
-        c1.button(ref, key=f"feed_{row.id}", on_click=action, type="tertiary")
+            ref = row.entity_id
+        key_id = int(row.entity_id) if str(row.entity_id).isdigit() else row.entity_id
+        c1, c2, c3 = st.columns([1.5, 6, 1.2], vertical_alignment="center")
+        if row.entity in ("ticket", "problem", "change", "ritm", "kb", "ci", "asset", "checklist", "staff"):
+            c1.button(str(ref), key=f"feed_{row.id}", on_click=open_record, args=(row.entity, key_id), type="tertiary")
+        else:
+            c1.markdown(f"**{ref}**")
         c2.markdown(f"{icon} **{row.actor}** · {row.message}")
         c3.markdown(f":gray[{time_ago(row.at)}]")
+
+
+def priority_text(p):
+    return f"{rules.PRIORITY_ICONS[p]} {p}"
+
+
+def short_time(dt):
+    return "—" if dt is None or pd.isna(dt) else f"{dt:%d %b, %I:%M %p}"
+
+
+def table_height(n, cap=620):
+    return min(38 + 35 * max(n, 1), cap)
