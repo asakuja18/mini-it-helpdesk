@@ -117,12 +117,12 @@ def page_dashboard():
         st.bar_chart(by_status, x_label="Status", y_label="Tickets")
     with right:
         st.subheader("Open tickets by technician")
-        st.bar_chart(open_tickets["assigned_to"].value_counts(), x_label="Tickets",
-                     y_label="Technician", horizontal=True)
+        st.bar_chart(open_tickets["assigned_to"].value_counts(), x_label="Technician",
+                     y_label="Tickets", horizontal=True)
 
         st.subheader("Assets by status")
         by_asset_status = pd.crosstab(assets["status"], assets["asset_type"])
-        st.bar_chart(by_asset_status, x_label="Assets", y_label="Status", horizontal=True)
+        st.bar_chart(by_asset_status, x_label="Status", y_label="Assets", horizontal=True)
 
     st.subheader("🔴 Open tickets that have breached their target")
     if breached_open.empty:
