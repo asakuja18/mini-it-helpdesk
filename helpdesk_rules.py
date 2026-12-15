@@ -32,7 +32,7 @@ OPEN_STATUSES = ["New", "In Progress", "Waiting"]
 TICKET_CATEGORIES = [
     "Hardware", "Software", "Network", "Account & access", "Email", "Printer", "Security",
 ]
-TECHNICIANS = ["Unassigned", "Priya Sharma", "Jack Wilson", "Mei Chen", "Tom O'Brien"]
+TECHNICIANS = ["Unassigned", "Ankit Sakuja", "Priya Sharma", "Jack Wilson", "Mei Chen", "Tom O'Brien"]
 AGENTS = TECHNICIANS[1:]  # the people who can "sign in" to the demo
 
 ASSET_TYPES = ["Laptop", "Phone", "Licence"]
